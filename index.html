@@ -1,23 +1,169 @@
-<html>
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>佛學資源導覽</title>
+  <style>
+    :root {
+      --bg: #f7f5f0;
+      --surface: #ffffff;
+      --border: #e3ded4;
+      --ink: #2c2a26;
+      --ink-muted: #6b665c;
+      --accent: #8a6d3b;
+      --accent-hover: #6d5529;
+      --radius: 10px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 2.5rem 1.25rem;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      margin: 0 0 0.35rem;
+      color: var(--ink);
+    }
+
+    .subtitle {
+      margin: 0 0 2rem;
+      font-size: 0.95rem;
+      color: var(--ink-muted);
+    }
+
+    /* 使用 grid 取代表格排版，語義更正確且響應式友善 */
+    .nav-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .nav-grid li {
+      margin: 0;
+    }
+
+    .nav-grid a {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.25rem;
+      min-height: 76px;
+      padding: 1rem 1.25rem;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 1.05rem;
+      transition: transform 0.18s ease, box-shadow 0.18s ease,
+                  border-left-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .nav-grid a:hover,
+    .nav-grid a:focus-visible {
+      transform: translateY(-2px);
+      border-left-color: var(--accent-hover);
+      background-color: #fffdf9;
+      box-shadow: 0 6px 18px rgba(44, 42, 38, 0.12);
+      outline: none;
+    }
+
+    .nav-grid a:focus-visible {
+      outline: 2px solid var(--accent-hover);
+      outline-offset: 2px;
+    }
+
+    .nav-grid .note {
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+      letter-spacing: 0.02em;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .nav-grid a {
+        transition: none;
+      }
+      .nav-grid a:hover {
+        transform: none;
+      }
+    }
+
+    footer {
+      margin-top: 2.5rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+    }
+  </style>
+</head>
 <body>
-  <table>
-    <tr>
-      <td>
-<a href=DiamondSutra>態斷金剛般若波羅蜜經</a>
-      </td>
-      <td>
-<a href=sutraTextExam>經文、頌文背記</a>
-      </td>
-      <td>
-<a href=wzfyv2>唯識方隅測驗</a>
-      </td>
-      <td>
-<a href=BuddhistLogic>佛教邏輯測驗</a>
-      </td>
-<td>
-  <a href=../Xuanzang/Map_XuanzangPilgrimageToTheWest.html>玄奘西行地圖</a>
-</td>
-    </tr>
-  </table>
+  <div class="container">
+    <header>
+      <h1>佛學資源導覽</h1>
+      <p class="subtitle">經文研讀、義理測驗與歷史地圖</p>
+    </header>
+
+    <nav aria-label="佛學資源選單">
+      <ul class="nav-grid">
+        <li>
+          <a href="DiamondSutra">
+            《金剛般若波羅蜜經》
+            <span class="note">經文全文</span>
+          </a>
+        </li>
+        <li>
+          <a href="sutraTextExam">
+            經文、頌文背記
+            <span class="note">記憶練習</span>
+          </a>
+        </li>
+        <li>
+          <a href="wzfyv2">
+            唯識方隅測驗
+            <span class="note">義理測驗</span>
+          </a>
+        </li>
+        <li>
+          <a href="BuddhistLogic">
+            佛教邏輯測驗
+            <span class="note">因明思辨</span>
+          </a>
+        </li>
+        <li>
+          <a href="../Xuanzang/Map_XuanzangPilgrimageToTheWest.html">
+            玄奘西行地圖
+            <span class="note">互動地圖</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+
+    <footer>
+      <p>點選項目即可進入。版面採響應式設計，適用於電腦與行動裝置。</p>
+    </footer>
+  </div>
 </body>
 </html>
