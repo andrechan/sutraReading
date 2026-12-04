@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>護眼訓練 | Eye Training</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='40' fill='%232563eb'/><circle cx='50' cy='50' r='16' fill='white'/></svg>">
+<style>
+:root {
+  --blue-600: #2563eb;
+  --blue-500: #3b82f6;
+  --blue-100: #dbeafe;
+  --blue-50: #eff6ff;
+  --ink: #1e293b;
+  --ink-soft: #64748b;
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --radius: 16px;
+  --shadow: 0 4px 20px rgba(37, 99, 235, 0.08);
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: "PingFang TC", "Microsoft JhengHei", -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  line-height: 1.6;
+  min-height: 100vh;
+}
+header {
+  text-align: center;
+  padding: 48px 20px 28px;
+  background: linear-gradient(180deg, var(--blue-50), var(--bg));
+}
+header h1 { font-size: 2rem; color: var(--blue-600); letter-spacing: 0.05em; }
+header p { color: var(--ink-soft); margin-top: 8px; font-size: 0.95rem; }
+main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
+.note {
+  background: var(--blue-50);
+  border: 1px solid var(--blue-100);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+  margin-bottom: 28px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+.card {
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 24px;
+  transition: transform 0.2s, box-shadow 0.2s;
+  cursor: pointer;
+  border: 2px solid transparent;
+}
+.card:hover, .card:focus-visible {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 28px rgba(37, 99, 235, 0.15);
+  outline: none;
+}
+.card:focus-visible { border-color: var(--blue-500); }
+.card .icon { font-size: 2.2rem; }
+.card h2 { font-size: 1.15rem; margin: 10px 0 6px; color: var(--blue-600); }
+.card p { font-size: 0.88rem; color: var(--ink-soft); }
+ 
+/* Fullscreen training modal */
+#modal {
+  position: fixed; inset: 0;
+  background: rgba(255,255,255,0.98);
+  display: none;
+  flex-direction: column;
+  z-index: 100;
+}
+#modal.open { display: flex; }
+#modal-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--blue-100);
+  background: var(--blue-50);
+}
+#modal-title { font-weight: 600; color: var(--blue-600); }
+#modal-bar button {
+  background: var(--blue-600); color: #fff; border: none;
+  padding: 8px 18px; border-radius: 8px; cursor: pointer;
+  font-size: 0.9rem; transition: background 0.2s;
+}
+#modal-bar button:hover { background: #1d4ed8; }
+#modal-bar button:active { transform: scale(0.97); }
+#stage {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+.dot {
+  position: absolute;
+  width: 44px; height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #60a5fa, var(--blue-600));
+  box-shadow: 0 0 24px rgba(37,99,235,0.45);
+  transform: translate(-50%, -50%);
+  left: 50%; top: 50%;
+  transition: none;
+}
+#cue {
+  position: absolute; bottom: 18%; left: 0; right: 0;
+  text-align: center;
+  font-size: 1.3rem;
+  color: var(--blue-600);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+#countdown {
+  position: absolute; top: 20px; right: 24px;
+  font-size: 1.4rem; font-weight: 700; color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+#controls {
+  display: flex; gap: 14px; align-items: center; justify-content: center;
+  padding: 16px;
+  border-top: 1px solid var(--blue-100);
+  flex-wrap: wrap;
+  background: var(--blue-50);
+}
+#controls label { font-size: 0.85rem; color: var(--ink-soft); }
+#controls select {
+  padding: 6px 10px; border-radius: 8px; border: 1px solid var(--blue-100);
+  background: #fff; color: var(--ink); cursor: pointer; font-size: 0.85rem;
+}
+#controls select:focus { outline: 2px solid var(--blue-500); }
+#progress-wrap {
+  width: 200px; height: 8px; background: var(--blue-100);
+  border-radius: 4px; overflow: hidden;
+}
+#progress {
+  height: 100%; width: 0%; background: var(--blue-600);
+  border-radius: 4px; transition: width 0.3s linear;
+}
+footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0.8rem; }
+@media (max-width: 600px) {
+  header h1 { font-size: 1.5rem; }
+  .dot { width: 34px; height: 34px; }
+}
+</style>
+</head>
+<body>
+ 
+<header>
+  <h1>護眼訓練 Eye Training</h1>
+  <p>跟隨動畫放鬆眼睛，每組訓練 30 秒～2 分鐘，長時間用眼後來一組吧</p>
+</header>
+ 
+<main>
+  <div class="note">
+    提示：請保持螢幕距離眼睛約 40～60 公分，環境光線充足。訓練時頭部保持不動，只用眼球跟隨。如有眼部疾病請先諮詢醫師。
+  </div>
+ 
+  <div class="grid">
+    <div class="card" tabindex="0" data-training="focus">
+      <div class="icon">🔍</div>
+      <h2>遠近聚焦</h2>
+      <p>圓點放大縮小，模擬看近看遠，訓練睫狀肌調節能力，緩解疲勞。</p>
+    </div>
+    <div class="card" tabindex="0" data-training="circle">
+      <div class="icon">🔄</div>
+      <h2>眼球環轉</h2>
+      <p>光點沿圓形路徑移動，眼球平滑跟隨，放鬆眼外肌。</p>
+    </div>
+    <div class="card" tabindex="0" data-training="eight">
+      <div class="icon">♾️</div>
+      <h2>8 字追蹤</h2>
+      <p>光點沿橫 8 字（無限符號）路徑移動，全方位活動眼球。</p>
+    </div>
+    <div class="card" tabindex="0" data-training="saccade">
+      <div class="icon">⚡</div>
+      <h2>跳視切換</h2>
+      <p>兩點左右交替亮起，快速切換注視點，訓練掃視靈活度。</p>
+    </div>
+    <div class="card" tabindex="0" data-training="blink">
+      <div class="icon">😌</div>
+      <h2>眨眼節奏</h2>
+      <p>引導式眨眼：閉眼 2 秒、睜開 2 秒，促進淚膜分泌，緩解乾眼。</p>
+    </div>
+    <div class="card" tabindex="0" data-training="palming">
+      <div class="icon">🤲</div>
+      <h2>掌心熱敷放鬆</h2>
+      <p>呼吸引導 + 暗場提示：搓熱雙手輕覆雙眼，深呼吸放鬆。</p>
+    </div>
+  </div>
+</main>
+ 
+<div id="modal" role="dialog" aria-modal="true">
+  <div id="modal-bar">
+    <span id="modal-title">訓練中</span>
+    <button id="close-btn" type="button">結束 (Esc)</button>
+  </div>
+  <div id="stage">
+    <div id="countdown">0:00</div>
+    <div class="dot" id="dot-main"></div>
+    <div class="dot" id="dot-b" style="display:none;"></div>
+    <div id="cue"></div>
+  </div>
+  <div id="controls">
+    <label>時長
+      <select id="duration">
+        <option value="10">10 秒</option>
+        <option value="20">20 秒</option>
+        <option value="30" selected>30 秒</option>
+        <option value="40">40 秒</option>
+        <option value="50">50 秒</option>
+        <option value="60">1 分鐘</option>
+        <option value="120">2 分鐘</option>
+        <option value="180">3 分鐘</option>
+      </select>
+    </label>
+    <button id="start-btn" type="button">開始</button>
+    <div id="progress-wrap"><div id="progress"></div></div>
+  </div>
+</div>
+ 
+<footer>護眼訓練 | 記得遵循 20-20-20 法則：每 20 分鐘看 20 英尺外 20 秒</footer>
+ 
+<script>
+(function () {
+  "use strict";
+  var modal = document.getElementById("modal");
+  var stage = document.getElementById("stage");
+  var dotMain = document.getElementById("dot-main");
+  var dotB = document.getElementById("dot-b");
+  var cue = document.getElementById("cue");
+  var countdownEl = document.getElementById("countdown");
+  var progress = document.getElementById("progress");
+  var titleEl = document.getElementById("modal-title");
+  var durationSel = document.getElementById("duration");
+  var startBtn = document.getElementById("start-btn");
+  var closeBtn = document.getElementById("close-btn");
+ 
+  var current = null;
+  var rafId = null;
+  var timerId = null;
+  var blinkTimer = null;
+  var startTime = 0;
+  var totalMs = 60000;
+  var running = false;
+ 
+  var TRAININGS = {
+    focus: { title: "遠近聚焦" },
+    circle: { title: "眼球環轉" },
+    eight: { title: "8 字追蹤" },
+    saccade: { title: "跳視切換" },
+    blink: { title: "眨眼節奏" },
+    palming: { title: "掌心熱敷放鬆" }
+  };
+ 
+  function openModal(key) {
+    current = key;
+    titleEl.textContent = TRAININGS[key].title;
+    modal.classList.add("open");
+    resetStage();
+    cue.textContent = "點擊螢幕任意位置開始";
+    startBtn.textContent = "開始";
+  }
+  function closeModal() {
+    stopAll();
+    modal.classList.remove("open");
+  }
+  function resetStage() {
+    stopAll();
+    dotMain.style.display = "";
+    dotMain.style.left = "50%";
+    dotMain.style.top = "50%";
+    dotMain.style.transform = "translate(-50%,-50%) scale(1)";
+    dotMain.style.opacity = "1";
+    dotB.style.display = "none";
+    stage.style.background = "#fff";
+    cue.textContent = "";
+    countdownEl.textContent = "0:00";
+    progress.style.width = "0%";
+  }
+  function stopAll() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (timerId) clearInterval(timerId);
+    if (blinkTimer) clearTimeout(blinkTimer);
+    rafId = null; timerId = null; blinkTimer = null;
+    startBtn.textContent = "重新開始";
+  }
+  function fmt(sec) {
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+  function start() {
+    stopAll();
+    resetStage();
+    totalMs = parseInt(durationSel.value, 10) * 1000;
+    startTime = performance.now();
+    running = true;
+    startBtn.textContent = "進行中...";
+    timerId = setInterval(function () {
+      var elapsed = performance.now() - startTime;
+      var remain = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
+      countdownEl.textContent = fmt(remain);
+      progress.style.width = Math.min(100, (elapsed / totalMs) * 100) + "%";
+      if (elapsed >= totalMs) {
+        stopAll();
+        cue.textContent = "完成！眨眨眼休息一下 🎉";
+        progress.style.width = "100%";
+      }
+    }, 250);
+    var animators = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming };
+    animators[current]();
+  }
+ 
+  /* --- Animations --- */
+ 
+  function animFocus() {
+    cue.textContent = "跟隨圓點放大縮小 · 感受眼睛對焦";
+    var period = 3000;
+    function frame(now) {
+      if (!running) return;
+      var t = ((now - startTime) % period) / period; // 0..1
+      var phase = t < 0.5 ? t / 0.5 : (1 - t) / 0.5;   // triangle 0..1..0
+      var scale = 0.4 + phase * 1.6;                   // 0.4..2.0
+      dotMain.style.transform = "translate(-50%,-50%) scale(" + scale.toFixed(3) + ")";
+      cue.textContent = t < 0.5 ? "看近 · 對焦" : "看遠 · 放鬆";
+      rafId = requestAnimationFrame(frame);
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+ 
+  function animCircle() {
+    cue.textContent = "眼球平滑跟隨圓形軌跡";
+    var period = 4000;
+    var rx = Math.min(window.innerWidth * 0.32, 300);
+    var ry = Math.min(window.innerHeight * 0.28, 220);
+    function frame(now) {
+      if (!running) return;
+      var ang = ((now - startTime) % period) / period * Math.PI * 2;
+      var x = window.innerWidth / 2 + Math.cos(ang) * rx;
+      var y = window.innerHeight / 2 + Math.sin(ang) * ry;
+      dotMain.style.left = x + "px";
+      dotMain.style.top = y + "px";
+      rafId = requestAnimationFrame(frame);
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+ 
+  function animEight() {
+    cue.textContent = "沿 8 字路徑追蹤";
+    var period = 6000;
+    var rx = Math.min(window.innerWidth * 0.3, 280);
+    var ry = Math.min(window.innerHeight * 0.25, 200);
+    function frame(now) {
+      if (!running) return;
+      var t = ((now - startTime) % period) / period * Math.PI * 2;
+      var x = window.innerWidth / 2 + Math.sin(t) * rx;
+      var y = window.innerHeight / 2 + Math.sin(t * 2) * ry / 2;
+      dotMain.style.left = x + "px";
+      dotMain.style.top = y + "px";
+      rafId = requestAnimationFrame(frame);
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+ 
+  function animSaccade() {
+    cue.textContent = "快速切換注視亮的點";
+    dotMain.style.display = "";
+    dotB.style.display = "";
+    var gap = Math.min(window.innerWidth * 0.28, 260);
+    dotMain.style.left = (window.innerWidth / 2 - gap) + "px";
+    dotMain.style.top = "50%";
+    dotB.style.left = (window.innerWidth / 2 + gap) + "px";
+    dotB.style.top = "50%";
+    var onLeft = true;
+    function toggle() {
+      if (!running) return;
+      dotMain.style.opacity = onLeft ? "1" : "0.12";
+      dotB.style.opacity = onLeft ? "0.12" : "1";
+      onLeft = !onLeft;
+      blinkTimer = setTimeout(toggle, 900);
+    }
+    toggle();
+  }
+ 
+  function animBlink() {
+    cue.textContent = "閉眼...";
+    stage.style.background = "#fff";
+    var closing = true;
+    function cycle() {
+      if (!running) return;
+      if (closing) {
+        cue.textContent = "輕閉雙眼...";
+        dotMain.style.opacity = "0";
+        stage.style.background = "#eef4ff";
+        blinkTimer = setTimeout(function () { closing = false; cycle(); }, 2000);
+      } else {
+        cue.textContent = "睜開，眨一下";
+        dotMain.style.opacity = "1";
+        stage.style.background = "#fff";
+        blinkTimer = setTimeout(function () { closing = true; cycle(); }, 2000);
+      }
+    }
+    cycle();
+  }
+ 
+  function animPalming() {
+    cue.textContent = "搓熱掌心，輕覆雙眼";
+    dotMain.style.opacity = "0.15";
+    stage.style.background = "#1e293b";
+    cue.style.color = "#93c5fd";
+    var msgs = ["深深吸氣...", "緩緩吐氣...", "感受掌心的溫熱", "放鬆肩膀與眉心"];
+    var i = 0;
+    function next() {
+      if (!running) return;
+      cue.textContent = msgs[i % msgs.length];
+      i++;
+      blinkTimer = setTimeout(next, 3500);
+    }
+    next();
+  }
+ 
+  /* --- Events --- */
+  document.querySelectorAll(".card").forEach(function (card) {
+    card.addEventListener("click", function () { openModal(card.dataset.training); });
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openModal(card.dataset.training); }
+    });
+  });
+  startBtn.addEventListener("click", start);
+  stage.addEventListener("click", function () {
+    if (modal.classList.contains("open") && !running) start();
+  });
+  stage.style.cursor = "pointer";
+  closeBtn.addEventListener("click", closeModal);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && modal.classList.contains("open")) closeModal();
+  });
+  window.addEventListener("resize", function () {
+    if (running && (current === "saccade")) { /* reposition handled next toggle */ }
+  });
+})();
+</script>
+</body>
+</html>
