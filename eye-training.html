@@ -132,6 +132,8 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
   background: #fff; color: var(--ink); cursor: pointer; font-size: 0.85rem;
 }
 #controls select:focus { outline: 2px solid var(--blue-500); }
+#size-range { accent-color: var(--blue-600); cursor: pointer; }
+#speed-range { accent-color: var(--blue-600); cursor: pointer; }
 #progress-wrap {
   width: 200px; height: 8px; background: var(--blue-100);
   border-radius: 4px; overflow: hidden;
@@ -185,6 +187,11 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       <h2>眨眼節奏</h2>
       <p>引導式眨眼：閉眼 2 秒、睜開 2 秒，促進淚膜分泌，緩解乾眼。</p>
     </div>
+    <div class="card" tabindex="0" data-training="random">
+      <div class="icon">🎲</div>
+      <h2>隨機移動</h2>
+      <p>光點隨機飄移，眼睛自由追隨，更自然的放鬆方式。</p>
+    </div>
     <div class="card" tabindex="0" data-training="palming">
       <div class="icon">🤲</div>
       <h2>掌心熱敷放鬆</h2>
@@ -218,6 +225,14 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       </select>
     </label>
     <button id="start-btn" type="button">開始</button>
+    <label>大小
+      <input type="range" id="size-range" min="0.5" max="2" step="0.1" value="1" style="vertical-align:middle; width:110px;">
+      <span id="size-val" style="font-size:0.8rem;">100%</span>
+    </label>
+    <label>速度
+      <input type="range" id="speed-range" min="0.3" max="2.5" step="0.1" value="1" style="vertical-align:middle; width:110px;">
+      <span id="speed-val" style="font-size:0.8rem;">1.0×</span>
+    </label>
     <div id="progress-wrap"><div id="progress"></div></div>
   </div>
 </div>
@@ -246,12 +261,17 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   var startTime = 0;
   var totalMs = 60000;
   var running = false;
+  var paused = false;
+  var pausedAt = 0;
+  var speed = 1;
+  var sizeFactor = 1;
  
   var TRAININGS = {
     focus: { title: "遠近聚焦" },
     circle: { title: "眼球環轉" },
     eight: { title: "8 字追蹤" },
     saccade: { title: "跳視切換" },
+    random: { title: "隨機移動" },
     blink: { title: "眨眼節奏" },
     palming: { title: "掌心熱敷放鬆" }
   };
@@ -283,6 +303,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
   function stopAll() {
     running = false;
+    paused = false;
     if (rafId) cancelAnimationFrame(rafId);
     if (timerId) clearInterval(timerId);
     if (blinkTimer) clearTimeout(blinkTimer);
@@ -300,32 +321,34 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     totalMs = parseInt(durationSel.value, 10) * 1000;
     startTime = performance.now();
     running = true;
+    paused = false;
     startBtn.textContent = "進行中...";
     timerId = setInterval(function () {
       var elapsed = performance.now() - startTime;
       var remain = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
       countdownEl.textContent = fmt(remain);
       progress.style.width = Math.min(100, (elapsed / totalMs) * 100) + "%";
+      if (paused) return;
       if (elapsed >= totalMs) {
         stopAll();
         cue.textContent = "完成！眨眨眼休息一下 🎉";
         progress.style.width = "100%";
       }
     }, 250);
-    var animators = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming };
+    var animators = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming, random: animRandom };
     animators[current]();
   }
  
   /* --- Animations --- */
  
   function animFocus() {
-    cue.textContent = "跟隨圓點放大縮小 · 感受眼睛對焦";
+    if (!paused) cue.textContent = "跟隨圓點放大縮小 · 感受眼睛對焦";
     var period = 3000;
     function frame(now) {
       if (!running) return;
-      var t = ((now - startTime) % period) / period; // 0..1
+      var t = ((now - startTime) % (period / speed)) / (period / speed); // 0..1
       var phase = t < 0.5 ? t / 0.5 : (1 - t) / 0.5;   // triangle 0..1..0
-      var scale = 0.4 + phase * 1.6;                   // 0.4..2.0
+      var scale = (0.4 + phase * 1.6) * sizeFactor;    // live size
       dotMain.style.transform = "translate(-50%,-50%) scale(" + scale.toFixed(3) + ")";
       cue.textContent = t < 0.5 ? "看近 · 對焦" : "看遠 · 放鬆";
       rafId = requestAnimationFrame(frame);
@@ -335,12 +358,12 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
  
   function animCircle() {
     cue.textContent = "眼球平滑跟隨圓形軌跡";
-    var period = 4000;
-    var rx = Math.min(window.innerWidth * 0.32, 300);
-    var ry = Math.min(window.innerHeight * 0.28, 220);
+    var period = 4000 / speed;
     function frame(now) {
       if (!running) return;
       var ang = ((now - startTime) % period) / period * Math.PI * 2;
+      var rx = Math.min(window.innerWidth * 0.32, 300) * sizeFactor;
+      var ry = Math.min(window.innerHeight * 0.28, 220) * sizeFactor;
       var x = window.innerWidth / 2 + Math.cos(ang) * rx;
       var y = window.innerHeight / 2 + Math.sin(ang) * ry;
       dotMain.style.left = x + "px";
@@ -352,12 +375,12 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
  
   function animEight() {
     cue.textContent = "沿 8 字路徑追蹤";
-    var period = 6000;
-    var rx = Math.min(window.innerWidth * 0.3, 280);
-    var ry = Math.min(window.innerHeight * 0.25, 200);
+    var period = 6000 / speed;
     function frame(now) {
       if (!running) return;
       var t = ((now - startTime) % period) / period * Math.PI * 2;
+      var rx = Math.min(window.innerWidth * 0.3, 280) * sizeFactor;
+      var ry = Math.min(window.innerHeight * 0.25, 200) * sizeFactor;
       var x = window.innerWidth / 2 + Math.sin(t) * rx;
       var y = window.innerHeight / 2 + Math.sin(t * 2) * ry / 2;
       dotMain.style.left = x + "px";
@@ -371,18 +394,23 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     cue.textContent = "快速切換注視亮的點";
     dotMain.style.display = "";
     dotB.style.display = "";
-    var gap = Math.min(window.innerWidth * 0.28, 260);
-    dotMain.style.left = (window.innerWidth / 2 - gap) + "px";
-    dotMain.style.top = "50%";
-    dotB.style.left = (window.innerWidth / 2 + gap) + "px";
-    dotB.style.top = "50%";
+    function place() {
+      if (!running) return;
+      var gap = Math.min(window.innerWidth * 0.28, 260) * sizeFactor;
+      dotMain.style.left = (window.innerWidth / 2 - gap) + "px";
+      dotMain.style.top = "50%";
+      dotB.style.left = (window.innerWidth / 2 + gap) + "px";
+      dotB.style.top = "50%";
+    }
+    place();
     var onLeft = true;
     function toggle() {
       if (!running) return;
       dotMain.style.opacity = onLeft ? "1" : "0.12";
       dotB.style.opacity = onLeft ? "0.12" : "1";
       onLeft = !onLeft;
-      blinkTimer = setTimeout(toggle, 900);
+      place();
+      blinkTimer = setTimeout(toggle, 900 / speed);
     }
     toggle();
   }
@@ -397,15 +425,46 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
         cue.textContent = "輕閉雙眼...";
         dotMain.style.opacity = "0";
         stage.style.background = "#eef4ff";
-        blinkTimer = setTimeout(function () { closing = false; cycle(); }, 2000);
+        blinkTimer = setTimeout(function () { closing = false; cycle(); }, 2000 / speed);
       } else {
         cue.textContent = "睜開，眨一下";
         dotMain.style.opacity = "1";
         stage.style.background = "#fff";
-        blinkTimer = setTimeout(function () { closing = true; cycle(); }, 2000);
+        blinkTimer = setTimeout(function () { closing = true; cycle(); }, 2000 / speed);
       }
     }
     cycle();
+  }
+ 
+  function animRandom() {
+    if (!paused) cue.textContent = "自由追隨飄移的光點";
+    var W = function () { return window.innerWidth; };
+    var H = function () { return window.innerHeight; };
+    var margin = 80;
+    var tx = W() / 2, ty = H() / 2;   // target
+    var cx = tx, cy = ty;             // current
+    var lastTarget = 0;
+    function pick(now) {
+      var rx = Math.min(W() * 0.4, 380) * sizeFactor;
+      var ry = Math.min(H() * 0.35, 300) * sizeFactor;
+      tx = W() / 2 + (Math.random() * 2 - 1) * rx;
+      ty = H() / 2 + (Math.random() * 2 - 1) * ry;
+      tx = Math.max(margin, Math.min(W() - margin, tx));
+      ty = Math.max(margin, Math.min(H() - margin, ty));
+      lastTarget = now;
+    }
+    function frame(now) {
+      if (!running) return;
+      if (now - lastTarget > 1800 / speed) pick(now);
+      var k = 0.06 * speed;
+      cx += (tx - cx) * k;
+      cy += (ty - cy) * k;
+      dotMain.style.left = cx + "px";
+      dotMain.style.top = cy + "px";
+      rafId = requestAnimationFrame(frame);
+    }
+    pick(startTime);
+    rafId = requestAnimationFrame(frame);
   }
  
   function animPalming() {
@@ -419,7 +478,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       if (!running) return;
       cue.textContent = msgs[i % msgs.length];
       i++;
-      blinkTimer = setTimeout(next, 3500);
+      blinkTimer = setTimeout(next, 3500 / speed);
     }
     next();
   }
@@ -433,9 +492,53 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   });
   startBtn.addEventListener("click", start);
   stage.addEventListener("click", function () {
-    if (modal.classList.contains("open") && !running) start();
+    if (!modal.classList.contains("open")) return;
+    if (!running) { start(); return; }
+    if (!paused) {
+      paused = true;
+      pausedAt = performance.now();
+      if (rafId) cancelAnimationFrame(rafId);
+      if (blinkTimer) clearTimeout(blinkTimer);
+      rafId = null; blinkTimer = null;
+      cue.textContent = "已暫停 · 點擊繼續";
+      startBtn.textContent = "已暫停";
+    } else {
+      startTime += performance.now() - pausedAt; // shift so timer skips pause
+      paused = false;
+      startBtn.textContent = "進行中...";
+      var animators2 = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming, random: animRandom };
+      animators2[current]();
+    }
   });
   stage.style.cursor = "pointer";
+  var speedRange = document.getElementById("speed-range");
+  var speedVal = document.getElementById("speed-val");
+  speedRange.addEventListener("input", function () {
+    speed = parseFloat(speedRange.value);
+    speedVal.textContent = speed.toFixed(1) + "×";
+  });
+  speedRange.addEventListener("click", function (e) { e.stopPropagation(); });
+  var sizeRange = document.getElementById("size-range");
+  var sizeVal = document.getElementById("size-val");
+  sizeRange.addEventListener("input", function () {
+    sizeFactor = parseFloat(sizeRange.value);
+    sizeVal.textContent = Math.round(sizeFactor * 100) + "%";
+  });
+  sizeRange.addEventListener("click", function (e) { e.stopPropagation(); });
+  document.querySelectorAll(".speed-btn").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      document.querySelectorAll(".speed-btn").forEach(function (b) { b.classList.remove("active"); });
+      btn.classList.add("active");
+      speed = parseFloat(btn.dataset.speed);
+      if (running && !paused) {
+        var animators3 = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming, random: animRandom };
+        if (blinkTimer) clearTimeout(blinkTimer);
+        if (rafId) cancelAnimationFrame(rafId);
+        animators3[current]();
+      }
+    });
+  });
   closeBtn.addEventListener("click", closeModal);
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && modal.classList.contains("open")) closeModal();
