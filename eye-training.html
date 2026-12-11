@@ -15,6 +15,8 @@
   --ink-soft: #64748b;
   --bg: #f8fafc;
   --card: #ffffff;
+  --stage-bg: #f1f5f9;        /* 訓練畫布背景：淺灰 */
+  --stage-bg-dim: #dfe7f2;    /* 眨眼節奏：閉眼時的深一階 */
   --radius: 16px;
   --shadow: 0 4px 20px rgba(37, 99, 235, 0.08);
 }
@@ -70,7 +72,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
 /* Fullscreen training modal */
 #modal {
   position: fixed; inset: 0;
-  background: rgba(255,255,255,0.98);
+  background: rgba(241,245,249,0.98);
   display: none;
   flex-direction: column;
   z-index: 100;
@@ -108,7 +110,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
   flex: 1;
   position: relative;
   overflow: hidden;
-  background: #fff;
+  background: var(--stage-bg);
 }
 .dot {
   position: absolute;
@@ -148,6 +150,15 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
 #controls select:focus { outline: 2px solid var(--blue-500); }
 #size-range { accent-color: var(--blue-600); cursor: pointer; }
 #speed-range { accent-color: var(--blue-600); cursor: pointer; }
+#sound-btn {
+  background: #fff; color: var(--blue-600);
+  border: 1px solid var(--blue-500); border-radius: 8px;
+  padding: 6px 12px; font-size: 0.85rem; cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+#sound-btn:hover { background: var(--blue-50); }
+#sound-btn:active { transform: scale(0.97); }
+#sound-btn.muted { color: var(--ink-soft); border-color: var(--blue-100); }
 #progress-wrap {
   width: 200px; height: 8px; background: var(--blue-100);
   border-radius: 4px; overflow: hidden;
@@ -242,6 +253,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       </select>
     </label>
     <button id="start-btn" type="button">開始</button>
+    <button id="sound-btn" type="button" title="提示音開關 / 試聽">🔊 音效</button>
     <label>大小
       <input type="range" id="size-range" min="0.5" max="2" step="0.1" value="1" style="vertical-align:middle; width:110px;">
       <span id="size-val" style="font-size:0.8rem;">100%</span>
@@ -354,7 +366,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     dotMain.style.opacity = "1";
     dotB.style.display = "none";
     dotB.style.opacity = "1";
-    stage.style.background = "#fff";
+    stage.style.background = "#f1f5f9";
     circleAng = 0;
     circleDir = 1;
     circlePrev = null;
@@ -382,35 +394,54 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
   /* --- 提示音（Web Audio 即時合成，短、輕、無需外部檔案） --- */
   var audioCtx = null;
-  function ensureAudio() {
-    try {
-      if (!audioCtx) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return null;
-        audioCtx = new AC();
-      }
-      if (audioCtx.state === "suspended") audioCtx.resume();
-      return audioCtx;
-    } catch (e) { return null; }
+  var soundOn = true;
+
+  function createAudio() {
+    if (audioCtx) return audioCtx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audioCtx = new AC(); } catch (e) { return null; }
+    return audioCtx;
   }
-  function beep(freq, durMs, vol) {
-    var ctx = ensureAudio();
+  // 在使用者手勢中解鎖音訊（含 iOS 的靜音 buffer 解鎖）
+  function unlockAudio() {
+    var ctx = createAudio();
+    if (!ctx) return null;
+    try {
+      if (ctx.state === "suspended" && ctx.resume) ctx.resume();
+      var buf = ctx.createBuffer(1, 1, 22050);
+      var src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (e) {}
+    return ctx;
+  }
+  document.addEventListener("pointerdown", unlockAudio, true);
+  document.addEventListener("touchstart", unlockAudio, true);
+  document.addEventListener("keydown", unlockAudio, true);
+
+  function beep(freqFrom, freqTo, durMs, vol) {
+    if (!soundOn) return;
+    var ctx = unlockAudio();
     if (!ctx) return;
-    var t = ctx.currentTime;
-    var dur = (durMs || 110) / 1000;
+    var t = ctx.currentTime + 0.01;
+    var dur = (durMs || 160) / 1000;
     var osc = ctx.createOscillator();
     var gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(freq, t);
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freqFrom, t);
+    if (freqTo && freqTo !== freqFrom) osc.frequency.linearRampToValueAtTime(freqTo, t + dur);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(vol || 0.1, t + 0.012);
+    gain.gain.linearRampToValueAtTime(vol || 0.25, t + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
     osc.start(t);
-    osc.stop(t + dur + 0.02);
+    osc.stop(t + dur + 0.03);
   }
-  function beepClose() { beep(660, 110, 0.09); }   // 閉眼：較低的一聲「嘟」
-  function beepOpen() { beep(990, 110, 0.09); }    // 睜眼：較高的一聲「嘟」
+  function beepClose() { beep(760, 520, 160, 0.25); }    // 閉眼：下滑「嘟」
+  function beepOpen() { beep(880, 1180, 160, 0.25); }    // 睜眼：上滑「嘟」
 
   /* 畫布（#stage）實際可視區域：圓點定位以此為基準，避免用視窗尺寸造成上下偏移 */
   var stageBox = null;
@@ -427,7 +458,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   function start() {
     stopAll();
     resetStage();
-    ensureAudio();          // 在使用者手勢中初始化，避免瀏覽器阻擋自動播放
+    unlockAudio();          // 在使用者手勢中初始化音訊，避免瀏覽器阻擋自動播放
     totalMs = parseInt(durationSel.value, 10) * 1000;
     startTime = performance.now();
     running = true;
@@ -579,7 +610,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
  
   function animBlink() {
     cue.textContent = "閉眼...";
-    stage.style.background = "#fff";
+    stage.style.background = "#f1f5f9";
     var closing = true;
     function cycle() {
       if (!running) return;
@@ -587,13 +618,13 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
         cue.textContent = "輕閉雙眼...";
         beepClose();                       // 閉眼提示音
         dotMain.style.opacity = "0";
-        stage.style.background = "#eef4ff";
+        stage.style.background = "#dfe7f2";
         blinkTimer = setTimeout(function () { closing = false; cycle(); }, 2000 / speed);
       } else {
         cue.textContent = "睜開，眨一下";
         beepOpen();                        // 睜眼提示音
         dotMain.style.opacity = "1";
-        stage.style.background = "#fff";
+        stage.style.background = "#f1f5f9";
         blinkTimer = setTimeout(function () { closing = true; cycle(); }, 2000 / speed);
       }
     }
@@ -601,12 +632,13 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
  
   function animRandom() {
-    if (!paused) cue.textContent = "自由追隨飄移的光點 · 每段至少跨越 1/4 畫面";
+    if (!paused) cue.textContent = "自由追隨隨機飄移的光點";
     var dotR = (dotMain.offsetWidth || 44) / 2;
     var a0 = area();
     var tx = a0.cx, ty = a0.cy;   // target（下一個注視點）
     var cx = tx, cy = ty;         // current（目前位置）
     var lastTarget = 0;
+    var nextGap = 1500;           // 下一次換點的間隔，會隨機浮動
     dotMain.style.left = cx + "px";
     dotMain.style.top = cy + "px";
     // 可移動範圍：以畫布中心為心，扣除圓點半徑與緩衝
@@ -621,34 +653,37 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
         w: b.w, h: b.h
       };
     }
-    // 單軸取點：要求移動距離 >= minDist，並夾在 [lo, hi] 內
-    function nextCoord(prev, lo, hi, minDist) {
-      var maxRight = hi - prev;     // 往右最多能走多遠
-      var maxLeft = prev - lo;      // 往左最多能走多遠
-      var okRight = maxRight >= minDist;
-      var okLeft = maxLeft >= minDist;
-      var dir;
-      if (okRight && okLeft) dir = Math.random() < 0.5 ? 1 : -1;
-      else if (okRight) dir = 1;
-      else if (okLeft) dir = -1;
-      else dir = maxRight >= maxLeft ? 1 : -1;   // 兩側都不足半個畫面：取較遠一側
-      var avail = dir === 1 ? maxRight : maxLeft;
-      var min = Math.min(minDist, avail);
-      var dist = avail <= min ? avail : min + Math.random() * (avail - min);
-      var v = prev + dir * dist;
-      return Math.max(lo, Math.min(hi, v));
-    }
+    // 取點：方向在全圓內均勻，距離在下限與該方向的邊界之間隨機
     function pick(now) {
       var a = area();
-      // 每段移動距離：不小於畫布寬度 / 高度的 1/4（保留足夠隨機方向）
-      tx = nextCoord(tx, a.cx - a.rx, a.cx + a.rx, a.w * 0.25);
-      ty = nextCoord(ty, a.cy - a.ry, a.cy + a.ry, a.h * 0.25);
+      var minD = Math.min(a.w, a.h) * 0.25;   // 最小移動距離：畫面短邊的 1/4
+      var dx0 = tx - a.cx, dy0 = ty - a.cy;
+      var bestAng = null, bestReach = -1;
+      for (var i = 0; i < 20; i++) {
+        var ang = Math.random() * Math.PI * 2;          // 方向全面隨機
+        var c = Math.cos(ang), sn = Math.sin(ang);
+        // 沿此方向射線與橢圓邊界的交點距離（解二次方程）
+        var A = c * c / (a.rx * a.rx) + sn * sn / (a.ry * a.ry);
+        var B = 2 * (dx0 * c / (a.rx * a.rx) + dy0 * sn / (a.ry * a.ry));
+        var C = dx0 * dx0 / (a.rx * a.rx) + dy0 * dy0 / (a.ry * a.ry) - 1;
+        var disc = B * B - 4 * A * C;
+        if (disc <= 0) continue;
+        var reach = (-B + Math.sqrt(disc)) / (2 * A);
+        if (reach <= 0) continue;
+        if (reach >= minD) { bestAng = ang; bestReach = reach; break; }   // 該方向夠遠，直接採用
+        if (reach > bestReach) { bestReach = reach; bestAng = ang; }
+      }
+      if (bestAng === null) return;
+      var dist = Math.min(minD, bestReach) + Math.random() * (bestReach - Math.min(minD, bestReach));
+      tx = Math.max(a.cx - a.rx, Math.min(a.cx + a.rx, tx + Math.cos(bestAng) * dist));
+      ty = Math.max(a.cy - a.ry, Math.min(a.cy + a.ry, ty + Math.sin(bestAng) * dist));
       lastTarget = now;
+      nextGap = (1300 + Math.random() * 1100) / speed;   // 節奏同樣隨機浮動
     }
     function frame(now) {
       if (!running) return;
-      if (now - lastTarget > 1800 / speed) pick(now);
-      var k = 0.06 * speed;
+      if (now - lastTarget > nextGap) pick(now);
+      var k = 0.055 * speed;
       cx += (tx - cx) * k;
       cy += (ty - cy) * k;
       dotMain.style.left = cx + "px";
@@ -735,6 +770,25 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     e.stopPropagation();
     nextTraining();
   });
+  var soundBtn = document.getElementById("sound-btn");
+  if (soundBtn) {
+    soundBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      soundOn = !soundOn;
+      soundBtn.classList.toggle("muted", !soundOn);
+      soundBtn.textContent = soundOn ? "🔊 音效" : "🔇 靜音";
+      if (soundOn) {
+        beepOpen();                   // 開啟時試聽
+        setTimeout(function () {
+          if (!audioCtx || audioCtx.state !== "running") {
+            soundBtn.textContent = "🔇 音效被封鎖";
+            soundBtn.title = "瀏覽器封鎖了音效：請把此 HTML 檔用新分頁直接開啟，或檢查系統／分頁是否靜音";
+          }
+        }, 350);
+      }
+      soundBtn.blur();
+    });
+  }
   closeBtn.addEventListener("click", closeModal);
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && modal.classList.contains("open")) closeModal();
