@@ -90,6 +90,20 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
 }
 #modal-bar button:hover { background: #1d4ed8; }
 #modal-bar button:active { transform: scale(0.97); }
+#modal-bar .btn-group { display: flex; gap: 10px; align-items: center; }
+#modal-bar #next-btn {
+  background: #fff;
+  color: var(--blue-600);
+  border: 1px solid var(--blue-500);
+  padding: 8px 16px;
+}
+#modal-bar #next-btn:hover { background: var(--blue-50); border-color: var(--blue-600); }
+#modal-bar #next-btn:active { transform: scale(0.97); }
+@media (max-width: 600px) {
+  #modal-bar { padding: 12px 14px; }
+  #modal-bar .btn-group { gap: 8px; }
+  #modal-bar button { padding: 7px 12px; font-size: 0.82rem; }
+}
 #stage {
   flex: 1;
   position: relative;
@@ -203,7 +217,10 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
 <div id="modal" role="dialog" aria-modal="true">
   <div id="modal-bar">
     <span id="modal-title">訓練中</span>
-    <button id="close-btn" type="button">結束 (Esc)</button>
+    <div class="btn-group">
+      <button id="next-btn" type="button" title="切換到下一個訓練 (N)">下一訓練 ›</button>
+      <button id="close-btn" type="button">結束 (Esc)</button>
+    </div>
   </div>
   <div id="stage">
     <div id="countdown">0:00</div>
@@ -253,7 +270,9 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   var durationSel = document.getElementById("duration");
   var startBtn = document.getElementById("start-btn");
   var closeBtn = document.getElementById("close-btn");
+  var nextBtn = document.getElementById("next-btn");
  
+  var TRAINING_ORDER = ["focus", "circle", "eight", "saccade", "blink", "random", "palming"];
   var current = null;
   var rafId = null;
   var timerId = null;
@@ -284,12 +303,21 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     cue.textContent = "點擊螢幕任意位置開始";
     startBtn.textContent = "開始";
   }
+  function nextTraining() {
+    var idx = TRAINING_ORDER.indexOf(current);
+    var nextKey = TRAINING_ORDER[(idx + 1) % TRAINING_ORDER.length];
+    stopAll();
+    openModal(nextKey);
+    start();               // 直接接續下一個訓練
+    nextBtn.blur();
+  }
   function closeModal() {
     stopAll();
     modal.classList.remove("open");
   }
   function resetStage() {
     stopAll();
+    invalidateStageBox();
     dotMain.style.display = "";
     dotMain.style.left = "50%";
     dotMain.style.top = "50%";
@@ -297,6 +325,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     dotMain.style.opacity = "1";
     dotB.style.display = "none";
     stage.style.background = "#fff";
+    cue.style.color = "";
     cue.textContent = "";
     countdownEl.textContent = "0:00";
     progress.style.width = "0%";
@@ -315,6 +344,18 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     var s = sec % 60;
     return m + ":" + (s < 10 ? "0" : "") + s;
   }
+  /* 畫布（#stage）實際可視區域：圓點定位以此為基準，避免用視窗尺寸造成上下偏移 */
+  var stageBox = null;
+  function getStageBox() {
+    if (!stageBox) {
+      var w = stage.clientWidth || window.innerWidth;
+      var h = stage.clientHeight || window.innerHeight;
+      stageBox = { w: w, h: h, cx: w / 2, cy: h / 2 };
+    }
+    return stageBox;
+  }
+  function invalidateStageBox() { stageBox = null; }
+
   function start() {
     stopAll();
     resetStage();
@@ -331,7 +372,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       if (paused) return;
       if (elapsed >= totalMs) {
         stopAll();
-        cue.textContent = "完成！眨眨眼休息一下 🎉";
+        cue.textContent = "完成！眨眨眼休息一下 🎉 按「下一訓練 ›」繼續";
         progress.style.width = "100%";
       }
     }, 250);
@@ -357,17 +398,23 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
  
   function animCircle() {
-    cue.textContent = "眼球平滑跟隨圓形軌跡";
+    cue.textContent = "眼球平滑跟隨橢圓軌跡";
     var period = 4000 / speed;
+    var dotR = (dotMain.offsetWidth || 44) / 2;   // 圓點半徑，隨螢幕尺寸（手機 34px）自動調整
     function frame(now) {
       if (!running) return;
+      var b = getStageBox();
+      // 可用半軸：畫布一半減去圓點半徑與緩衝，確保光點完整留在畫布內
+      var padX = dotR + 14;
+      var padY = dotR + 14;
+      var maxRx = Math.max(20, b.w / 2 - padX);
+      var maxRy = Math.max(20, b.h / 2 - padY);
+      // 預設填滿畫布約九成，再由「大小」滑桿縮放；上限不超出畫布
+      var rx = Math.min(maxRx, maxRx * 0.94 * sizeFactor);
+      var ry = Math.min(maxRy, maxRy * 0.94 * sizeFactor);
       var ang = ((now - startTime) % period) / period * Math.PI * 2;
-      var rx = Math.min(window.innerWidth * 0.32, 300) * sizeFactor;
-      var ry = Math.min(window.innerHeight * 0.28, 220) * sizeFactor;
-      var x = window.innerWidth / 2 + Math.cos(ang) * rx;
-      var y = window.innerHeight / 2 + Math.sin(ang) * ry;
-      dotMain.style.left = x + "px";
-      dotMain.style.top = y + "px";
+      dotMain.style.left = (b.cx + Math.cos(ang) * rx) + "px";
+      dotMain.style.top = (b.cy + Math.sin(ang) * ry) + "px";
       rafId = requestAnimationFrame(frame);
     }
     rafId = requestAnimationFrame(frame);
@@ -539,13 +586,32 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       }
     });
   });
+  nextBtn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    nextTraining();
+  });
   closeBtn.addEventListener("click", closeModal);
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && modal.classList.contains("open")) closeModal();
+    if ((e.key === "n" || e.key === "N") && modal.classList.contains("open")) {
+      e.preventDefault();
+      nextTraining();
+    }
   });
-  window.addEventListener("resize", function () {
-    if (running && (current === "saccade")) { /* reposition handled next toggle */ }
-  });
+  function onViewportChange() {
+    invalidateStageBox();
+    if (running && !paused) {
+      // 立即以新尺寸重繪軌跡，避免殘留舊座標
+      if (rafId) cancelAnimationFrame(rafId);
+      if (blinkTimer) clearTimeout(blinkTimer);
+      rafId = null; blinkTimer = null;
+      var animators4 = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming, random: animRandom };
+      animators4[current]();
+    }
+  }
+  window.addEventListener("resize", onViewportChange);
+  window.addEventListener("orientationchange", function () { setTimeout(onViewportChange, 250); });
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", onViewportChange);
 })();
 </script>
 </body>
