@@ -423,15 +423,19 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   function animEight() {
     cue.textContent = "沿 8 字路徑追蹤";
     var period = 6000 / speed;
+    var dotR = (dotMain.offsetWidth || 44) / 2;   // 圓點半徑，隨螢幕尺寸（手機 34px）自動調整
     function frame(now) {
       if (!running) return;
+      var b = getStageBox();
+      // 可用半軸：畫布一半減去圓點半徑與緩衝，確保光點完整留在畫布內
+      var maxRx = Math.max(20, b.w / 2 - (dotR + 14));
+      var maxRy = Math.max(20, b.h / 2 - (dotR + 14));
+      // 預設鋪滿畫布約九成，再由「大小」滑桿縮放；上限不超出畫布
+      var rx = Math.min(maxRx, maxRx * 0.94 * sizeFactor);
+      var ry = Math.min(maxRy, maxRy * 0.94 * sizeFactor);
       var t = ((now - startTime) % period) / period * Math.PI * 2;
-      var rx = Math.min(window.innerWidth * 0.3, 280) * sizeFactor;
-      var ry = Math.min(window.innerHeight * 0.25, 200) * sizeFactor;
-      var x = window.innerWidth / 2 + Math.sin(t) * rx;
-      var y = window.innerHeight / 2 + Math.sin(t * 2) * ry / 2;
-      dotMain.style.left = x + "px";
-      dotMain.style.top = y + "px";
+      dotMain.style.left = (b.cx + Math.sin(t) * rx) + "px";
+      dotMain.style.top = (b.cy + Math.sin(t * 2) * ry) + "px";
       rafId = requestAnimationFrame(frame);
     }
     rafId = requestAnimationFrame(frame);
@@ -485,19 +489,29 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
  
   function animRandom() {
     if (!paused) cue.textContent = "自由追隨飄移的光點";
-    var W = function () { return window.innerWidth; };
-    var H = function () { return window.innerHeight; };
-    var margin = 80;
-    var tx = W() / 2, ty = H() / 2;   // target
-    var cx = tx, cy = ty;             // current
+    var dotR = (dotMain.offsetWidth || 44) / 2;
+    var b0 = getStageBox();
+    var tx = b0.cx, ty = b0.cy;   // target
+    var cx = tx, cy = ty;         // current
     var lastTarget = 0;
+    // 可漂移範圍：以畫布中心為心、扣除圓點半徑與緩衝的橢圓
+    function area() {
+      var b = getStageBox();
+      var maxRx = Math.max(20, b.w / 2 - (dotR + 14));
+      var maxRy = Math.max(20, b.h / 2 - (dotR + 14));
+      return {
+        cx: b.cx, cy: b.cy,
+        rx: Math.min(maxRx, maxRx * 0.94 * sizeFactor),
+        ry: Math.min(maxRy, maxRy * 0.94 * sizeFactor)
+      };
+    }
     function pick(now) {
-      var rx = Math.min(W() * 0.4, 380) * sizeFactor;
-      var ry = Math.min(H() * 0.35, 300) * sizeFactor;
-      tx = W() / 2 + (Math.random() * 2 - 1) * rx;
-      ty = H() / 2 + (Math.random() * 2 - 1) * ry;
-      tx = Math.max(margin, Math.min(W() - margin, tx));
-      ty = Math.max(margin, Math.min(H() - margin, ty));
+      var a = area();
+      // 橢圓內均勻取點（sqrt 讓分佈不會擠在中心）
+      var ang = Math.random() * Math.PI * 2;
+      var r = Math.sqrt(Math.random());
+      tx = a.cx + Math.cos(ang) * a.rx * r;
+      ty = a.cy + Math.sin(ang) * a.ry * r;
       lastTarget = now;
     }
     function frame(now) {
