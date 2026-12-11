@@ -380,6 +380,38 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     var s = sec % 60;
     return m + ":" + (s < 10 ? "0" : "") + s;
   }
+  /* --- 提示音（Web Audio 即時合成，短、輕、無需外部檔案） --- */
+  var audioCtx = null;
+  function ensureAudio() {
+    try {
+      if (!audioCtx) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    } catch (e) { return null; }
+  }
+  function beep(freq, durMs, vol) {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    var t = ctx.currentTime;
+    var dur = (durMs || 110) / 1000;
+    var osc = ctx.createOscillator();
+    var gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(vol || 0.1, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+  function beepClose() { beep(660, 110, 0.09); }   // 閉眼：較低的一聲「嘟」
+  function beepOpen() { beep(990, 110, 0.09); }    // 睜眼：較高的一聲「嘟」
+
   /* 畫布（#stage）實際可視區域：圓點定位以此為基準，避免用視窗尺寸造成上下偏移 */
   var stageBox = null;
   function getStageBox() {
@@ -395,6 +427,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   function start() {
     stopAll();
     resetStage();
+    ensureAudio();          // 在使用者手勢中初始化，避免瀏覽器阻擋自動播放
     totalMs = parseInt(durationSel.value, 10) * 1000;
     startTime = performance.now();
     running = true;
@@ -552,11 +585,13 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       if (!running) return;
       if (closing) {
         cue.textContent = "輕閉雙眼...";
+        beepClose();                       // 閉眼提示音
         dotMain.style.opacity = "0";
         stage.style.background = "#eef4ff";
         blinkTimer = setTimeout(function () { closing = false; cycle(); }, 2000 / speed);
       } else {
         cue.textContent = "睜開，眨一下";
+        beepOpen();                        // 睜眼提示音
         dotMain.style.opacity = "1";
         stage.style.background = "#fff";
         blinkTimer = setTimeout(function () { closing = true; cycle(); }, 2000 / speed);
@@ -566,12 +601,10 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
  
   function animRandom() {
-    if (!paused) cue.textContent = "自由追隨大幅移動的光點 · 每段至少跨越半個畫面";
+    if (!paused) cue.textContent = "自由追隨飄移的光點 · 每段至少跨越 1/4 畫面";
     var dotR = (dotMain.offsetWidth || 44) / 2;
     var a0 = area();
-    // 起點落在隨機一角（貼近邊界），這樣第一段移動也能達到半個畫面
-    var tx = a0.cx + (Math.random() < 0.5 ? -1 : 1) * a0.rx * 0.9;   // target（下一個注視點）
-    var ty = a0.cy + (Math.random() < 0.5 ? -1 : 1) * a0.ry * 0.9;
+    var tx = a0.cx, ty = a0.cy;   // target（下一個注視點）
     var cx = tx, cy = ty;         // current（目前位置）
     var lastTarget = 0;
     dotMain.style.left = cx + "px";
@@ -607,9 +640,9 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     }
     function pick(now) {
       var a = area();
-      // 每段移動距離：不小於畫布寬度 / 高度的一半
-      tx = nextCoord(tx, a.cx - a.rx, a.cx + a.rx, a.w * 0.5);
-      ty = nextCoord(ty, a.cy - a.ry, a.cy + a.ry, a.h * 0.5);
+      // 每段移動距離：不小於畫布寬度 / 高度的 1/4（保留足夠隨機方向）
+      tx = nextCoord(tx, a.cx - a.rx, a.cx + a.rx, a.w * 0.25);
+      ty = nextCoord(ty, a.cy - a.ry, a.cy + a.ry, a.h * 0.25);
       lastTarget = now;
     }
     function frame(now) {
