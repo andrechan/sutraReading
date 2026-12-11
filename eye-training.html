@@ -273,6 +273,21 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   var nextBtn = document.getElementById("next-btn");
  
   var TRAINING_ORDER = ["focus", "circle", "eight", "saccade", "blink", "random", "palming"];
+  /* 眼球環轉的 4 個階段，時長等分 */
+  var CIRCLE_PHASES = [
+    { key: "cw", label: "順時針環轉" },
+    { key: "ccw", label: "逆時針環轉" }
+  ];
+  /* 8 字追蹤的 2 個階段，時長等分 */
+  var EIGHT_PHASES = [
+    { key: "cw", label: "8 字順時針" },
+    { key: "ccw", label: "8 字逆時針" }
+  ];
+  /* 跳視切換的 2 個階段，時長等分 */
+  var SACCADE_PHASES = [
+    { key: "horizontal", label: "左右跳視" },
+    { key: "vertical", label: "上下跳視" }
+  ];
   var current = null;
   var rafId = null;
   var timerId = null;
@@ -284,6 +299,12 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   var pausedAt = 0;
   var speed = 1;
   var sizeFactor = 1;
+  var circleAng = 0;      // 眼球環轉累積角度（跨暫停保留）
+  var circleDir = 1;      // 1 = 順時針，-1 = 逆時針
+  var circlePrev = null;  // 上一幀時間
+  var eightAng = 0;       // 8 字追蹤參數角（跨暫停保留）
+  var eightDir = -1;      // -1 = 順時針（參數角遞減），1 = 逆時針
+  var eightPrev = null;   // 上一幀時間
  
   var TRAININGS = {
     focus: { title: "遠近聚焦" },
@@ -300,7 +321,15 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     titleEl.textContent = TRAININGS[key].title;
     modal.classList.add("open");
     resetStage();
-    cue.textContent = "點擊螢幕任意位置開始";
+    if (key === "circle") {
+      cue.textContent = "點擊螢幕任意位置開始 · 順時針 → 逆時針（時長對半分）";
+    } else if (key === "eight") {
+      cue.textContent = "點擊螢幕任意位置開始 · 8 字順時針 → 8 字逆時針（時長對半分）";
+    } else if (key === "saccade") {
+      cue.textContent = "點擊螢幕任意位置開始 · 左右 → 上下（時長對半分）";
+    } else {
+      cue.textContent = "點擊螢幕任意位置開始";
+    }
     startBtn.textContent = "開始";
   }
   function nextTraining() {
@@ -324,7 +353,14 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     dotMain.style.transform = "translate(-50%,-50%) scale(1)";
     dotMain.style.opacity = "1";
     dotB.style.display = "none";
+    dotB.style.opacity = "1";
     stage.style.background = "#fff";
+    circleAng = 0;
+    circleDir = 1;
+    circlePrev = null;
+    eightAng = 0;
+    eightDir = -1;
+    eightPrev = null;
     cue.style.color = "";
     cue.textContent = "";
     countdownEl.textContent = "0:00";
@@ -398,32 +434,9 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
  
   function animCircle() {
-    cue.textContent = "眼球平滑跟隨橢圓軌跡";
-    var period = 4000 / speed;
-    var dotR = (dotMain.offsetWidth || 44) / 2;   // 圓點半徑，隨螢幕尺寸（手機 34px）自動調整
-    function frame(now) {
-      if (!running) return;
-      var b = getStageBox();
-      // 可用半軸：畫布一半減去圓點半徑與緩衝，確保光點完整留在畫布內
-      var padX = dotR + 14;
-      var padY = dotR + 14;
-      var maxRx = Math.max(20, b.w / 2 - padX);
-      var maxRy = Math.max(20, b.h / 2 - padY);
-      // 預設填滿畫布約九成，再由「大小」滑桿縮放；上限不超出畫布
-      var rx = Math.min(maxRx, maxRx * 0.94 * sizeFactor);
-      var ry = Math.min(maxRy, maxRy * 0.94 * sizeFactor);
-      var ang = ((now - startTime) % period) / period * Math.PI * 2;
-      dotMain.style.left = (b.cx + Math.cos(ang) * rx) + "px";
-      dotMain.style.top = (b.cy + Math.sin(ang) * ry) + "px";
-      rafId = requestAnimationFrame(frame);
-    }
-    rafId = requestAnimationFrame(frame);
-  }
- 
-  function animEight() {
-    cue.textContent = "沿 8 字路徑追蹤";
-    var period = 6000 / speed;
-    var dotR = (dotMain.offsetWidth || 44) / 2;   // 圓點半徑，隨螢幕尺寸（手機 34px）自動調整
+    var dotR = (dotMain.offsetWidth || 44) / 2;     // 圓點半徑，隨螢幕尺寸（手機 34px）自動調整
+    var halfMs = Math.max(500, totalMs / CIRCLE_PHASES.length);  // 順 / 逆各一半：30 秒 → 各 15 秒
+    var lastPhase = -1;
     function frame(now) {
       if (!running) return;
       var b = getStageBox();
@@ -433,33 +446,98 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       // 預設鋪滿畫布約九成，再由「大小」滑桿縮放；上限不超出畫布
       var rx = Math.min(maxRx, maxRx * 0.94 * sizeFactor);
       var ry = Math.min(maxRy, maxRy * 0.94 * sizeFactor);
-      var t = ((now - startTime) % period) / period * Math.PI * 2;
-      dotMain.style.left = (b.cx + Math.sin(t) * rx) + "px";
-      dotMain.style.top = (b.cy + Math.sin(t * 2) * ry) + "px";
+
+      var elapsed = now - startTime;
+      var idx = elapsed < halfMs ? 0 : 1;            // 前半順時針、後半逆時針
+      if (idx !== lastPhase) {
+        if (idx === 1) { circleDir = -1; }           // 直接反向，位置保持連續
+        lastPhase = idx;
+        cue.textContent = CIRCLE_PHASES[idx].label + "（" + (idx + 1) + "/" + CIRCLE_PHASES.length + "）";
+      }
+
+      // 角度逐幀累加：速度滑桿即時生效（1× ≈ 4 秒一圈），不會因改速度而跳位
+      if (circlePrev === null) circlePrev = now;
+      var dt = Math.min(100, now - circlePrev);
+      circlePrev = now;
+      circleAng += circleDir * dt / 4000 * Math.PI * 2 * speed;
+
+      dotMain.style.left = (b.cx + Math.cos(circleAng) * rx) + "px";
+      dotMain.style.top = (b.cy + Math.sin(circleAng) * ry) + "px";
+      rafId = requestAnimationFrame(frame);
+    }
+    rafId = requestAnimationFrame(frame);
+  }
+ 
+  function animEight() {
+    var dotR = (dotMain.offsetWidth || 44) / 2;   // 圓點半徑，隨螢幕尺寸（手機 34px）自動調整
+    var halfMs = Math.max(500, totalMs / EIGHT_PHASES.length);   // 順 / 逆各一半：30 秒 → 各 15 秒
+    var lastPhase = -1;
+    function frame(now) {
+      if (!running) return;
+      var b = getStageBox();
+      // 可用半軸：畫布一半減去圓點半徑與緩衝，確保光點完整留在畫布內
+      var maxRx = Math.max(20, b.w / 2 - (dotR + 14));
+      var maxRy = Math.max(20, b.h / 2 - (dotR + 14));
+      // 預設鋪滿畫布約九成，再由「大小」滑桿縮放；上限不超出畫布
+      var rx = Math.min(maxRx, maxRx * 0.94 * sizeFactor);
+      var ry = Math.min(maxRy, maxRy * 0.94 * sizeFactor);
+
+      var elapsed = now - startTime;
+      var idx = elapsed < halfMs ? 0 : 1;          // 前半順時針、後半逆時針
+      if (idx !== lastPhase) {
+        if (idx === 1) { eightDir = 1; }           // 直接反向，位置保持連續
+        lastPhase = idx;
+        cue.textContent = EIGHT_PHASES[idx].label + "（" + (idx + 1) + "/" + EIGHT_PHASES.length + "）";
+      }
+
+      // 參數角逐幀累加：速度滑桿即時生效（1× ≈ 6 秒一個 8 字）
+      if (eightPrev === null) eightPrev = now;
+      var dt = Math.min(100, now - eightPrev);
+      eightPrev = now;
+      eightAng += eightDir * dt / 6000 * Math.PI * 2 * speed;
+
+      dotMain.style.left = (b.cx + Math.sin(eightAng) * rx) + "px";
+      dotMain.style.top = (b.cy + Math.sin(eightAng * 2) * ry) + "px";
       rafId = requestAnimationFrame(frame);
     }
     rafId = requestAnimationFrame(frame);
   }
  
   function animSaccade() {
-    cue.textContent = "快速切換注視亮的點";
+    var dotR = (dotMain.offsetWidth || 44) / 2;
+    var halfMs = Math.max(500, totalMs / SACCADE_PHASES.length);   // 左右 / 上下各一半：30 秒 → 各 15 秒
     dotMain.style.display = "";
     dotB.style.display = "";
+    var phaseIdx = -1;
+    var onFirst = true;
     function place() {
       if (!running) return;
-      var gap = Math.min(window.innerWidth * 0.28, 260) * sizeFactor;
-      dotMain.style.left = (window.innerWidth / 2 - gap) + "px";
-      dotMain.style.top = "50%";
-      dotB.style.left = (window.innerWidth / 2 + gap) + "px";
-      dotB.style.top = "50%";
+      var b = getStageBox();
+      if (phaseIdx === 0) {          // 左右
+        var gapX = Math.max(20, Math.min(Math.min(b.w * 0.28, 260) * sizeFactor, b.w / 2 - (dotR + 10)));
+        dotMain.style.left = (b.cx - gapX) + "px";
+        dotMain.style.top = b.cy + "px";
+        dotB.style.left = (b.cx + gapX) + "px";
+        dotB.style.top = b.cy + "px";
+      } else {                       // 上下
+        var gapY = Math.max(20, Math.min(Math.min(b.h * 0.28, 220) * sizeFactor, b.h / 2 - (dotR + 10)));
+        dotMain.style.left = b.cx + "px";
+        dotMain.style.top = (b.cy - gapY) + "px";
+        dotB.style.left = b.cx + "px";
+        dotB.style.top = (b.cy + gapY) + "px";
+      }
     }
-    place();
-    var onLeft = true;
     function toggle() {
       if (!running) return;
-      dotMain.style.opacity = onLeft ? "1" : "0.12";
-      dotB.style.opacity = onLeft ? "0.12" : "1";
-      onLeft = !onLeft;
+      var idx = (performance.now() - startTime) < halfMs ? 0 : 1;
+      if (idx !== phaseIdx) {
+        phaseIdx = idx;
+        onFirst = true;
+        cue.textContent = SACCADE_PHASES[idx].label + "（" + (idx + 1) + "/" + SACCADE_PHASES.length + "）";
+      }
+      dotMain.style.opacity = onFirst ? "1" : "0.12";
+      dotB.style.opacity = onFirst ? "0.12" : "1";
+      onFirst = !onFirst;
       place();
       blinkTimer = setTimeout(toggle, 900 / speed);
     }
@@ -488,13 +566,17 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   }
  
   function animRandom() {
-    if (!paused) cue.textContent = "自由追隨飄移的光點";
+    if (!paused) cue.textContent = "自由追隨大幅移動的光點 · 每段至少跨越半個畫面";
     var dotR = (dotMain.offsetWidth || 44) / 2;
-    var b0 = getStageBox();
-    var tx = b0.cx, ty = b0.cy;   // target
-    var cx = tx, cy = ty;         // current
+    var a0 = area();
+    // 起點落在隨機一角（貼近邊界），這樣第一段移動也能達到半個畫面
+    var tx = a0.cx + (Math.random() < 0.5 ? -1 : 1) * a0.rx * 0.9;   // target（下一個注視點）
+    var ty = a0.cy + (Math.random() < 0.5 ? -1 : 1) * a0.ry * 0.9;
+    var cx = tx, cy = ty;         // current（目前位置）
     var lastTarget = 0;
-    // 可漂移範圍：以畫布中心為心、扣除圓點半徑與緩衝的橢圓
+    dotMain.style.left = cx + "px";
+    dotMain.style.top = cy + "px";
+    // 可移動範圍：以畫布中心為心，扣除圓點半徑與緩衝
     function area() {
       var b = getStageBox();
       var maxRx = Math.max(20, b.w / 2 - (dotR + 14));
@@ -502,16 +584,32 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       return {
         cx: b.cx, cy: b.cy,
         rx: Math.min(maxRx, maxRx * 0.94 * sizeFactor),
-        ry: Math.min(maxRy, maxRy * 0.94 * sizeFactor)
+        ry: Math.min(maxRy, maxRy * 0.94 * sizeFactor),
+        w: b.w, h: b.h
       };
+    }
+    // 單軸取點：要求移動距離 >= minDist，並夾在 [lo, hi] 內
+    function nextCoord(prev, lo, hi, minDist) {
+      var maxRight = hi - prev;     // 往右最多能走多遠
+      var maxLeft = prev - lo;      // 往左最多能走多遠
+      var okRight = maxRight >= minDist;
+      var okLeft = maxLeft >= minDist;
+      var dir;
+      if (okRight && okLeft) dir = Math.random() < 0.5 ? 1 : -1;
+      else if (okRight) dir = 1;
+      else if (okLeft) dir = -1;
+      else dir = maxRight >= maxLeft ? 1 : -1;   // 兩側都不足半個畫面：取較遠一側
+      var avail = dir === 1 ? maxRight : maxLeft;
+      var min = Math.min(minDist, avail);
+      var dist = avail <= min ? avail : min + Math.random() * (avail - min);
+      var v = prev + dir * dist;
+      return Math.max(lo, Math.min(hi, v));
     }
     function pick(now) {
       var a = area();
-      // 橢圓內均勻取點（sqrt 讓分佈不會擠在中心）
-      var ang = Math.random() * Math.PI * 2;
-      var r = Math.sqrt(Math.random());
-      tx = a.cx + Math.cos(ang) * a.rx * r;
-      ty = a.cy + Math.sin(ang) * a.ry * r;
+      // 每段移動距離：不小於畫布寬度 / 高度的一半
+      tx = nextCoord(tx, a.cx - a.rx, a.cx + a.rx, a.w * 0.5);
+      ty = nextCoord(ty, a.cy - a.ry, a.cy + a.ry, a.h * 0.5);
       lastTarget = now;
     }
     function frame(now) {
