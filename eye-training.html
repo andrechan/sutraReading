@@ -125,6 +125,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
   position: relative;
   overflow: hidden;
   background: var(--stage-bg);
+  touch-action: none;   /* 手機拖曳調速時不觸發頁面捲動 / 下拉刷新 */
 }
 .dot {
   position: absolute;
@@ -173,6 +174,7 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
 #sound-btn:hover { background: var(--blue-50); }
 #sound-btn:active { transform: scale(0.97); }
 #sound-btn.muted { color: var(--ink-soft); border-color: var(--blue-100); }
+.speed-hint { font-size: 0.78rem; color: var(--ink-soft); }
 #progress-wrap {
   width: 200px; height: 8px; background: var(--blue-100);
   border-radius: 4px; overflow: hidden;
@@ -277,11 +279,12 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       <input type="range" id="size-range" min="0.5" max="2" step="0.1" value="1" style="vertical-align:middle; width:110px;">
       <span id="size-val" style="font-size:0.8rem;">100%</span>
     </label>
-    <label>速度
+    <label title="在訓練區滾動滑鼠滾輪也可調速：上滾加速、下滾減速">速度
       <input type="range" id="speed-range" min="0.3" max="2.5" step="0.1" value="1" style="vertical-align:middle; width:110px;">
       <span id="speed-val" style="font-size:0.8rem;">1.0×</span>
     </label>
     <div id="progress-wrap"><div id="progress"></div></div>
+    <span class="speed-hint">滾輪 / 上下拖曳畫布可調速（向上＝加速）</span>
   </div>
 </div>
  
@@ -535,7 +538,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       if (!running) return;
       var t = ((now - startTime) % (period / speed)) / (period / speed); // 0..1
       var phase = t < 0.5 ? t / 0.5 : (1 - t) / 0.5;   // triangle 0..1..0
-      var scale = (0.4 + phase * 1.6) * sizeFactor;    // live size
+      var scale = (0.4 + phase * 3.6) * sizeFactor;    // live size：最小 0.4、最大 4.0（原 2.0 加倍）
       dotMain.style.transform = "translate(-50%,-50%) scale(" + scale.toFixed(3) + ")";
       cue.textContent = t < 0.5 ? "看近 · 對焦" : "看遠 · 放鬆";
       rafId = requestAnimationFrame(frame);
@@ -764,8 +767,10 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     });
   });
   startBtn.addEventListener("click", start);
+  var suppressStageClickUntil = 0;
   stage.addEventListener("click", function () {
     if (!modal.classList.contains("open")) return;
+    if (Date.now() < suppressStageClickUntil) return;   // 剛剛是拖曳調速，不當成點擊
     if (!running) { start(); return; }
     if (!paused) {
       paused = true;
@@ -786,11 +791,66 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   stage.style.cursor = "pointer";
   var speedRange = document.getElementById("speed-range");
   var speedVal = document.getElementById("speed-val");
+  function setSpeed(v) {
+    var min = parseFloat(speedRange.min), max = parseFloat(speedRange.max);
+    v = Math.max(min, Math.min(max, Math.round(v * 10) / 10));
+    speed = v;
+    speedRange.value = v.toFixed(1);
+    speedVal.textContent = v.toFixed(1) + "×";
+  }
   speedRange.addEventListener("input", function () {
-    speed = parseFloat(speedRange.value);
-    speedVal.textContent = speed.toFixed(1) + "×";
+    setSpeed(parseFloat(speedRange.value));
   });
   speedRange.addEventListener("click", function (e) { e.stopPropagation(); });
+  // 訓練區滾輪調速：上滾（deltaY < 0）加速、下滾（deltaY > 0）減速
+  var wheelAcc = 0;
+  stage.addEventListener("wheel", function (e) {
+    if (!modal.classList.contains("open")) return;
+    e.preventDefault();
+    wheelAcc += (e.deltaY > 0 ? 1 : -1) * (e.deltaMode === 1 ? 33 : Math.min(Math.abs(e.deltaY), 120));
+    if (Math.abs(wheelAcc) < 40) return;      // 觸控板小幅度滾動先累積，避免一次跳太多格
+    var dir = wheelAcc < 0 ? 1 : -1;
+    wheelAcc = 0;
+    setSpeed(speed + dir * 0.1);
+  }, { passive: false });
+
+  // 觸控裝置：在訓練區上下拖曳調速（上拖加速、下拖減速），與滾輪一致
+  var touchActive = false, touchMoved = false;
+  var touchStartY = 0, touchStartX = 0, touchStepY = 0;
+  var TOUCH_STEP = 30;                        // 每拖 30px 調 0.1×
+  stage.addEventListener("touchstart", function (e) {
+    if (e.touches.length !== 1) return;
+    touchActive = true;
+    touchMoved = false;
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    touchStepY = touchStartY;
+  }, { passive: true });
+  stage.addEventListener("touchmove", function (e) {
+    if (!touchActive || e.touches.length !== 1) return;
+    var t = e.touches[0];
+    if (!touchMoved) {
+      if (Math.abs(t.clientY - touchStartY) < 10 && Math.abs(t.clientX - touchStartX) < 10) return;
+      touchMoved = true;
+    }
+    e.preventDefault();                      // 拖曳期間不要讓頁面跟著捲動
+    var dy = t.clientY - touchStepY;         // 負值 = 手指往上
+    if (Math.abs(dy) >= TOUCH_STEP) {
+      var steps = Math.trunc(dy / TOUCH_STEP);
+      touchStepY += steps * TOUCH_STEP;
+      setSpeed(speed + (-steps) * 0.1);      // 上拖（負）→ 加速
+    }
+  }, { passive: false });
+  stage.addEventListener("touchend", function () {
+    if (touchMoved) suppressStageClickUntil = Date.now() + 400;
+    touchActive = false;
+    touchMoved = false;
+  }, { passive: true });
+  stage.addEventListener("touchcancel", function () {
+    touchActive = false;
+    touchMoved = false;
+  }, { passive: true });
+
   var sizeRange = document.getElementById("size-range");
   var sizeVal = document.getElementById("size-val");
   sizeRange.addEventListener("input", function () {
