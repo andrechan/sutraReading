@@ -45,6 +45,20 @@ main { max-width: 1000px; margin: 0 auto; padding: 0 20px 60px; }
   color: var(--ink-soft);
   margin-bottom: 28px;
 }
+.auto-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+#auto-btn {
+  background: var(--blue-600); color: #fff; border: none;
+  padding: 12px 22px; border-radius: 12px; cursor: pointer;
+  font-size: 1rem; font-weight: 600; letter-spacing: 0.03em;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.25);
+  transition: background 0.2s, transform 0.15s;
+}
+#auto-btn:hover { background: #1d4ed8; }
+#auto-btn:active { transform: scale(0.98); }
+.auto-hint { font-size: 0.85rem; color: var(--ink-soft); }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -185,6 +199,11 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
   <div class="note">
     提示：請保持螢幕距離眼睛約 40～60 公分，環境光線充足。訓練時頭部保持不動，只用眼球跟隨。如有眼部疾病請先諮詢醫師。
   </div>
+
+  <div class="auto-bar">
+    <button id="auto-btn" type="button">▶ 自動跑完全部訓練</button>
+    <span class="auto-hint">依序自動切換 7 項訓練，每項使用目前設定的時長（預設 30 秒），中途可隨時按「結束」停止</span>
+  </div>
  
   <div class="grid">
     <div class="card" tabindex="0" data-training="focus">
@@ -300,6 +319,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     { key: "horizontal", label: "左右跳視" },
     { key: "vertical", label: "上下跳視" }
   ];
+  var autoRun = false;        // 是否自動巡迴全部訓練
   var current = null;
   var rafId = null;
   var timerId = null;
@@ -328,9 +348,17 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     palming: { title: "掌心熱敷放鬆" }
   };
  
+  function updateTitle() {
+    var t = TRAININGS[current].title;
+    if (autoRun) {
+      var i = TRAINING_ORDER.indexOf(current);
+      t += " · 自動 " + (i + 1) + "/" + TRAINING_ORDER.length;
+    }
+    titleEl.textContent = t;
+  }
   function openModal(key) {
     current = key;
-    titleEl.textContent = TRAININGS[key].title;
+    updateTitle();
     modal.classList.add("open");
     resetStage();
     if (key === "circle") {
@@ -353,6 +381,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     nextBtn.blur();
   }
   function closeModal() {
+    autoRun = false;
     stopAll();
     modal.classList.remove("open");
   }
@@ -472,8 +501,25 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
       if (paused) return;
       if (elapsed >= totalMs) {
         stopAll();
-        cue.textContent = "完成！眨眨眼休息一下 🎉 按「下一訓練 ›」繼續";
         progress.style.width = "100%";
+        if (autoRun) {
+          var ai = TRAINING_ORDER.indexOf(current);
+          if (ai >= 0 && ai < TRAINING_ORDER.length - 1) {
+            var nextKey = TRAINING_ORDER[ai + 1];
+            cue.textContent = "本項完成 ✓ 下一項：" + TRAININGS[nextKey].title;
+            blinkTimer = setTimeout(function () {
+              if (!autoRun) return;
+              openModal(nextKey);
+              start();
+            }, 900);
+            return;
+          }
+          autoRun = false;                    // 全部跑完
+          updateTitle();
+          cue.textContent = "全部訓練完成 🎉 眨眨眼休息一下";
+          return;
+        }
+        cue.textContent = "完成！眨眨眼休息一下 🎉 按「下一訓練 ›」繼續";
       }
     }, 250);
     var animators = { focus: animFocus, circle: animCircle, eight: animEight, saccade: animSaccade, blink: animBlink, palming: animPalming, random: animRandom };
@@ -787,6 +833,15 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
         }, 350);
       }
       soundBtn.blur();
+    });
+  }
+  var autoBtn = document.getElementById("auto-btn");
+  if (autoBtn) {
+    autoBtn.addEventListener("click", function () {
+      autoRun = true;
+      openModal(TRAINING_ORDER[0]);
+      start();
+      autoBtn.blur();
     });
   }
   closeBtn.addEventListener("click", closeModal);
