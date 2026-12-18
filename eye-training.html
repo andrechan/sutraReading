@@ -626,14 +626,17 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     function place() {
       if (!running) return;
       var b = getStageBox();
+      // 盡量貼近顯示邊界：只留圓點半徑 + 12px 安全邊距（仍可由「大小」滑桿縮小距離）
+      var maxGapX = Math.max(20, b.w / 2 - (dotR + 12));
+      var maxGapY = Math.max(20, b.h / 2 - (dotR + 12));
       if (phaseIdx === 0) {          // 左右
-        var gapX = Math.max(20, Math.min(Math.min(b.w * 0.28, 260) * sizeFactor, b.w / 2 - (dotR + 10)));
+        var gapX = Math.max(20, Math.min(maxGapX, maxGapX * sizeFactor));
         dotMain.style.left = (b.cx - gapX) + "px";
         dotMain.style.top = b.cy + "px";
         dotB.style.left = (b.cx + gapX) + "px";
         dotB.style.top = b.cy + "px";
       } else {                       // 上下
-        var gapY = Math.max(20, Math.min(Math.min(b.h * 0.28, 220) * sizeFactor, b.h / 2 - (dotR + 10)));
+        var gapY = Math.max(20, Math.min(maxGapY, maxGapY * sizeFactor));
         dotMain.style.left = b.cx + "px";
         dotMain.style.top = (b.cy - gapY) + "px";
         dotB.style.left = b.cx + "px";
@@ -687,7 +690,7 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
     var tx = a0.cx, ty = a0.cy;   // target（下一個注視點）
     var cx = tx, cy = ty;         // current（目前位置）
     var lastTarget = 0;
-    var nextGap = 1500;           // 下一次換點的間隔，會隨機浮動
+    var nextGap = 500;            // 下一次換點的間隔，會隨機浮動（已加快 1 × 1.8 倍）
     dotMain.style.left = cx + "px";
     dotMain.style.top = cy + "px";
     // 可移動範圍：以畫布中心為心，扣除圓點半徑與緩衝
@@ -702,10 +705,9 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
         w: b.w, h: b.h
       };
     }
-    // 取點：方向在全圓內均勻，距離在下限與該方向的邊界之間隨機
+    // 取點：方向在全圓內均勻；移動幅度不小於「由目前位置沿該方向到邊界的 1/3」
     function pick(now) {
       var a = area();
-      var minD = Math.min(a.w, a.h) * 0.25;   // 最小移動距離：畫面短邊的 1/4
       var dx0 = tx - a.cx, dy0 = ty - a.cy;
       var bestAng = null, bestReach = -1;
       for (var i = 0; i < 20; i++) {
@@ -719,20 +721,21 @@ footer { text-align: center; padding: 24px; color: var(--ink-soft); font-size: 0
         if (disc <= 0) continue;
         var reach = (-B + Math.sqrt(disc)) / (2 * A);
         if (reach <= 0) continue;
-        if (reach >= minD) { bestAng = ang; bestReach = reach; break; }   // 該方向夠遠，直接採用
+        if (reach >= 40) { bestAng = ang; bestReach = reach; break; }   // 該方向空間足夠
         if (reach > bestReach) { bestReach = reach; bestAng = ang; }
       }
       if (bestAng === null) return;
-      var dist = Math.min(minD, bestReach) + Math.random() * (bestReach - Math.min(minD, bestReach));
+      var lo = bestReach / 3;                               // 下限：到該方向邊界距離的 1/3
+      var dist = lo + Math.random() * (bestReach - lo);     // 1/3 ~ 整段邊界之間隨機
       tx = Math.max(a.cx - a.rx, Math.min(a.cx + a.rx, tx + Math.cos(bestAng) * dist));
       ty = Math.max(a.cy - a.ry, Math.min(a.cy + a.ry, ty + Math.sin(bestAng) * dist));
       lastTarget = now;
-      nextGap = (1300 + Math.random() * 1100) / speed;   // 節奏同樣隨機浮動
+      nextGap = (361 + Math.random() * 306) / speed;     // 節奏隨機浮動（在 650~1200 基礎上再 ÷1.8）
     }
     function frame(now) {
       if (!running) return;
       if (now - lastTarget > nextGap) pick(now);
-      var k = 0.055 * speed;
+      var k = Math.min(0.9, 0.2 * speed);   // 跟隨速度同步 ×1.8，跑得完每一段
       cx += (tx - cx) * k;
       cy += (ty - cy) * k;
       dotMain.style.left = cx + "px";
